@@ -42,9 +42,9 @@ h3{font-size:16px;margin:16px 0 6px}
 .bubble.user{background:var(--accent);color:var(--accent-ink);margin-left:auto;border-bottom-right-radius:4px}
 .bubble.model{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
 .bubble img{max-width:100%;border-radius:10px;display:block;margin-bottom:6px}
-.compose{display:flex;gap:8px;align-items:flex-end;padding-top:8px}
+.compose{display:flex;gap:6px;align-items:flex-end;padding-top:8px}
 .compose textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--card);color:var(--ink);font:inherit;max-height:120px}
-.icon-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;width:44px;height:44px;font-size:20px}
+.icon-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;width:40px;height:44px;font-size:19px;padding:0;flex:none}
 .thumbs{display:flex;gap:6px;flex-wrap:wrap}
 .thumbs img{width:56px;height:56px;object-fit:cover;border-radius:8px}
 input[type=text],input[type=password],input[type=search],input[type=number],textarea.ta,select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit}
@@ -124,6 +124,10 @@ const STR = {
     chat: "Chat", library: "Recipes", shop: "Shopping", settings: "Settings",
     placeholder: "Ask for a recipe, or paste/photograph one to convert…",
     needKey: "Add your API key in Settings first.",
+    dishBtn: "What's this dish?", dishAsk: "What's this dish?", dishThink: "I think this is", dishSeen: "I can see", dishPick: "Which one is it? Tap it and I'll write the TM6 recipe.",
+    dishOther: "Something else", dishOtherHint: "The dish is: ", dishMake: "Make me a complete TM6 recipe for this dish: ",
+    dishNone: "I can't tell what food this is. Try a clearer photo, taken from above in good light.",
+    dish_high: "quite sure", dish_medium: "fairly sure", dish_low: "not sure",
     provider: "AI provider", dsKey: "DeepSeek API key", dsModel: "DeepSeek model",
     dsKeyHelp: "From platform.deepseek.com/api_keys. Stored only on this phone and sent only to DeepSeek.",
     provNoteDeepseek: "DeepSeek writes the recipes and can read photos. It cannot search the web (no source links) and cannot read PDF files.",
@@ -170,6 +174,10 @@ const STR = {
     chat: "Czat", library: "Przepisy", shop: "Zakupy", settings: "Ustawienia",
     placeholder: "Poproś o przepis albo wklej/sfotografuj przepis do przerobienia…",
     needKey: "Najpierw dodaj klucz API w Ustawieniach.",
+    dishBtn: "Co to za danie?", dishAsk: "Co to za danie?", dishThink: "Myślę, że to", dishSeen: "Widzę", dishPick: "Które to? Kliknij, a napiszę przepis na TM6.",
+    dishOther: "Coś innego", dishOtherHint: "To danie to: ", dishMake: "Napisz kompletny przepis na TM6 na to danie: ",
+    dishNone: "Nie rozpoznaję, co to za jedzenie. Spróbuj wyraźniejszego zdjęcia z góry, przy dobrym świetle.",
+    dish_high: "dość pewny", dish_medium: "raczej pewny", dish_low: "niepewny",
     provider: "Dostawca AI", dsKey: "Klucz API DeepSeek", dsModel: "Model DeepSeek",
     dsKeyHelp: "Z platform.deepseek.com/api_keys. Zapisany tylko na tym telefonie i wysyłany tylko do DeepSeek.",
     provNoteDeepseek: "DeepSeek pisze przepisy i czyta zdjęcia. Nie szuka w sieci (brak linków do źródeł) i nie czyta plików PDF.",
@@ -305,8 +313,10 @@ function viewChat() {
   $("#view").innerHTML = `<div class="chat"><div id="msgs"></div>
     <div class="thumbs" id="thumbs"></div>
     <div class="compose"><button class="icon-btn" id="attach" title="${esc(t("attach"))}">📷</button>
+    <button class="icon-btn" id="dishBtn" title="${esc(t("dishBtn"))}">🍽</button>
     <button class="icon-btn" id="clearBtn" title="${esc(t("clearChat"))}">🗑</button>
     <input type="file" id="file" accept="image/*" class="hidden" multiple>
+    <input type="file" id="dishFile" accept="image/*" class="hidden">
     <textarea id="input" rows="1" placeholder="${esc(t("placeholder"))}"></textarea>
     <button class="icon-btn" id="sendBtn" style="background:var(--accent);color:var(--accent-ink);border:0">➤</button></div></div>`;
   $("#view").style.padding = "12px 16px 8px";
@@ -319,6 +329,12 @@ function renderMsgs() {
     const imgs = (m.images || []).map(d => `<img src="data:image/jpeg;base64,${d}" alt="">`).join("");
     const txt = m.text ? `<div>${mdLite(m.text)}</div>` : "";
     let card = "";
+    if (m.dishChoices) {
+      card = m.dishPicked ? `<div class="mute" style="margin-top:6px">✓ ${esc(m.dishPicked)}</div>`
+        : `<div class="mute" style="margin-top:8px">${t("dishPick")}</div><div class="row" style="margin:6px 0 0">
+          ${m.dishChoices.map((d, k) => `<button class="btn ${k ? "sec" : ""}" data-act="dishPick" data-i="${i}" data-k="${k}">${esc(d)}</button>`).join("")}
+          <button class="btn sec" data-act="dishOther" data-i="${i}">${t("dishOther")}</button></div>`;
+    }
     if (m.recipe) {
       const r = m.recipe, savedAlready = recipes.some(x => x.id === r.id), orig = m.adaptOf && recipes.find(x => x.id === m.adaptOf);
       const saveBtns = savedAlready ? `<button class="btn sec" disabled>${t("saved")}</button>`
@@ -467,15 +483,35 @@ function splitReply(raw) {
   if (m) { try { recipe = normRecipe(JSON.parse(m[1])); } catch { recipe = null; } }
   return { text: (recipe ? raw.replace(re, "") : raw).trim(), recipe };
 }
-async function send() {
+const dishPrompt = () => 'You identify dishes from photos for a cooking app. Look at the photo and answer with ONLY one JSON object, no other text: {"dish":"the most likely dish, as a specific name such as Spaghetti carbonara","confidence":"high|medium|low","alternatives":["up to 3 other plausible dishes"],"visible":"the main visible ingredients, short"}. If the photo does not show food, use "" for dish and [] for alternatives. Write the names in ' + (settings.lang === "pl" ? "Polish" : "English") + ".";
+async function identifyDish(file) {
   if (busy) return;
-  const ta = $("#input"), text = ta.value.trim();
+  if (!activeKey()) { toast(t("needKey")); return setTab("settings"); }
+  let b64; try { b64 = await fileToB64(file); } catch { return toast(t("error") + "photo"); }
+  chat.push({ role: "user", text: t("dishAsk"), apiText: "What dish is this? (photo)", images: [b64] });
+  busy = true; renderMsgs();
+  try {
+    const { text: raw } = await aiRequest(dishPrompt(), [{ role: "user", parts: [{ inline_data: { mime_type: "image/jpeg", data: b64 } }, { text: "What dish is this?" }] }], 0.2, false, false);
+    const m = raw.match(/\{[\s\S]*\}/); let d = null; try { d = JSON.parse(m[0]); } catch { }
+    const names = d ? [d.dish, ...(Array.isArray(d.alternatives) ? d.alternatives : [])].map(x => String(x || "").trim()).filter(Boolean).slice(0, 4) : [];
+    if (!names.length) chat.push({ role: "model", text: t("dishNone"), raw });
+    else chat.push({
+      role: "model", raw, dishChoices: names,
+      text: `${t("dishThink")} **${names[0]}** (${t("dish_" + (["high", "medium", "low"].includes(d.confidence) ? d.confidence : "medium"))}).` + (d.visible ? `\n${t("dishSeen")}: ${d.visible}` : "")
+    });
+  } catch (e) { chat.push({ role: "model", text: t("error") + e.message }); }
+  busy = false; saveChat(); renderMsgs();
+}
+async function send(forced) {
+  if (busy) return;
+  const ta = $("#input"), text = (forced ?? ta.value).trim();
   if (!text && !pendingImages.length) return;
   if (!activeKey()) { toast(t("needKey")); setTab("settings"); return; }
   let apiText = text || "(photo)";
   if (pendingContext) { apiText = "Current recipe (JSON):\n" + JSON.stringify(pendingContext) + "\n\n" + apiText; pendingContext = null; }
   chat.push({ role: "user", text, apiText, images: pendingImages.slice() });
-  ta.value = ""; ta.style.height = "auto"; pendingImages = []; renderThumbs();
+  if (forced === undefined) { ta.value = ""; ta.style.height = "auto"; }
+  pendingImages = []; renderThumbs();
   busy = true; renderMsgs();
   try {
     const { text: raw, sources } = await callGemini(), { text: shown, recipe } = splitReply(raw);
@@ -681,12 +717,15 @@ document.addEventListener("click", async e => {
   const lg = e.target.closest("#langSeg button");
   if (lg) { settings.lang = lg.dataset.lang; saveSettings(); renderChrome(); if (tab === "settings") viewSettings(); return; }
   if (e.target.id === "attach") return $("#file").click();
+  if (e.target.id === "dishBtn") return $("#dishFile").click();
   if (e.target.id === "clearBtn") { if (chat.length && confirm(t("confirmClear"))) { chat = []; pendingContext = null; adaptTarget = null; saveChat(); renderMsgs(); } return; }
   if (e.target.id === "favFilter") { favOnly = !favOnly; e.target.classList.toggle("on", favOnly); fillList($("#q").value); return; }
   if (e.target.id === "sendBtn") return send();
   const el = e.target.closest("[data-act]"); if (!el) return;
   const a = el.dataset.act, msg = chat[+el.dataset.i];
   switch (a) {
+    case "dishPick": { const name = msg.dishChoices[+el.dataset.k]; msg.dishPicked = name; saveChat(); renderMsgs(); return send(t("dishMake") + name); }
+    case "dishOther": $("#input").value = t("dishOtherHint"); $("#input").focus(); return;
     case "cookMsg": return openCook(msg.recipe);
     case "saveMsg": if (!recipes.some(x => x.id === msg.recipe.id)) { msg.recipe.updated = Date.now(); recipes.unshift(msg.recipe); saveRecipes(); } return renderMsgs();
     case "copyMsg": if (!recipes.some(x => x.id === msg.recipe.id)) {
@@ -773,6 +812,7 @@ document.addEventListener("change", async e => {
   if (id === "s_prov") { settings.provider = e.target.value; saveSettings(); $("#provNote").textContent = t(settings.provider === "gemini" ? "provNoteGemini" : "provNoteDeepseek"); const k = $("#keyState"); if (k) k.textContent = activeKey() ? t("keySet") : t("keyMissing"); }
   if (id === "s_lang") { settings.lang = e.target.value; saveSettings(); renderChrome(); }
   if (id === "s_ui") { settings.uiLang = e.target.value; saveSettings(); render(); }
+  if (id === "dishFile") { const f = e.target.files[0]; e.target.value = ""; if (f) identifyDish(f); }
   if (id === "file") {
     for (const f of e.target.files) { try { pendingImages.push(await fileToB64(f)); } catch { } }
     e.target.value = ""; renderThumbs();
