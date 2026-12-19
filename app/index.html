@@ -123,7 +123,13 @@ const STR = {
   en: {
     chat: "Chat", library: "Recipes", shop: "Shopping", settings: "Settings",
     placeholder: "Ask for a recipe, or paste/photograph one to convert…",
-    needKey: "Add your Gemini API key in Settings first.",
+    needKey: "Add your API key in Settings first.",
+    provider: "AI provider", dsKey: "DeepSeek API key", dsModel: "DeepSeek model",
+    dsKeyHelp: "From platform.deepseek.com/api_keys. Stored only on this phone and sent only to DeepSeek.",
+    provNoteDeepseek: "DeepSeek writes the recipes and can read photos. It cannot search the web (no source links) and cannot read PDF files.",
+    provNoteGemini: "Gemini writes the recipes, finds source links on the web and can read photos and PDFs.",
+    pdfNeedsGemini: "DeepSeek cannot read PDF files. Add a Gemini key in Settings, or use screenshots instead.",
+    dsBalance: "DeepSeek says your balance is empty. Top it up at platform.deepseek.com.",
     save: "Save", saved: "Saved ✓", cook: "Start cooking", toShop: "Add to shopping list", added: "Added to shopping list",
     adapt: "Adapt with AI", del: "Delete", confirmDel: "Delete this recipe?",
     ingredients: "Ingredients", steps: "Steps", equipment: "Equipment", tips: "Tips",
@@ -134,8 +140,8 @@ const STR = {
     timer: "Timer", startTimer: "Start timer", timeUp: "Time is up!", dismiss: "OK", ingBtn: "Ingredients",
     shopEmpty: "Your shopping list is empty. Open a recipe and tap “Add to shopping list”.",
     clearDone: "Remove ticked", clearAll: "Clear all", share: "Share list",
-    apiKey: "Gemini API key", keyHelp: "Free key from aistudio.google.com/apikey. It is stored only on this phone and sent only to Google.",
-    model: "Gemini model", recipeLang: "Recipe & chat language", uiLang: "App interface language",
+    apiKey: "Gemini API key (optional)", keyHelp: "Needed only for the Gemini provider, or to import PDFs while using DeepSeek. Free key from aistudio.google.com/apikey. Stored only on this phone and sent only to Google.",
+    model: "Gemini model (optional)", recipeLang: "Recipe & chat language", uiLang: "App interface language",
     data: "Your data", exportData: "Export backup", importData: "Import backup", clearChat: "Clear chat",
     imported: "Backup imported", thinking: "Thinking…", attach: "Add a photo", error: "Something went wrong: ",
     adaptHint: "Adapt this recipe: ", newRecipe: "Recipe ready", noSteps: "(no steps)",
@@ -163,7 +169,13 @@ const STR = {
   pl: {
     chat: "Czat", library: "Przepisy", shop: "Zakupy", settings: "Ustawienia",
     placeholder: "Poproś o przepis albo wklej/sfotografuj przepis do przerobienia…",
-    needKey: "Najpierw dodaj klucz API Gemini w Ustawieniach.",
+    needKey: "Najpierw dodaj klucz API w Ustawieniach.",
+    provider: "Dostawca AI", dsKey: "Klucz API DeepSeek", dsModel: "Model DeepSeek",
+    dsKeyHelp: "Z platform.deepseek.com/api_keys. Zapisany tylko na tym telefonie i wysyłany tylko do DeepSeek.",
+    provNoteDeepseek: "DeepSeek pisze przepisy i czyta zdjęcia. Nie szuka w sieci (brak linków do źródeł) i nie czyta plików PDF.",
+    provNoteGemini: "Gemini pisze przepisy, znajduje linki do źródeł w sieci i czyta zdjęcia oraz PDF.",
+    pdfNeedsGemini: "DeepSeek nie czyta plików PDF. Dodaj klucz Gemini w Ustawieniach albo użyj zrzutów ekranu.",
+    dsBalance: "DeepSeek informuje, że saldo jest puste. Doładuj na platform.deepseek.com.",
     save: "Zapisz", saved: "Zapisano ✓", cook: "Zacznij gotować", toShop: "Dodaj do listy zakupów", added: "Dodano do listy zakupów",
     adapt: "Zmień z AI", del: "Usuń", confirmDel: "Usunąć ten przepis?",
     ingredients: "Składniki", steps: "Kroki", equipment: "Sprzęt", tips: "Wskazówki",
@@ -174,8 +186,8 @@ const STR = {
     timer: "Minutnik", startTimer: "Uruchom minutnik", timeUp: "Czas minął!", dismiss: "OK", ingBtn: "Składniki",
     shopEmpty: "Lista zakupów jest pusta. Otwórz przepis i kliknij „Dodaj do listy zakupów”.",
     clearDone: "Usuń zaznaczone", clearAll: "Wyczyść wszystko", share: "Udostępnij listę",
-    apiKey: "Klucz API Gemini", keyHelp: "Darmowy klucz z aistudio.google.com/apikey. Zapisany tylko na tym telefonie i wysyłany tylko do Google.",
-    model: "Model Gemini", recipeLang: "Język przepisów i czatu", uiLang: "Język interfejsu",
+    apiKey: "Klucz API Gemini (opcjonalny)", keyHelp: "Potrzebny tylko dla dostawcy Gemini lub do importu PDF przy DeepSeek. Darmowy klucz z aistudio.google.com/apikey. Zapisany tylko na tym telefonie i wysyłany tylko do Google.",
+    model: "Model Gemini (opcjonalny)", recipeLang: "Język przepisów i czatu", uiLang: "Język interfejsu",
     data: "Twoje dane", exportData: "Eksportuj kopię", importData: "Importuj kopię", clearChat: "Wyczyść czat",
     imported: "Zaimportowano kopię", thinking: "Myślę…", attach: "Dodaj zdjęcie", error: "Coś poszło nie tak: ",
     adaptHint: "Zmień ten przepis: ", newRecipe: "Przepis gotowy", noSteps: "(brak kroków)",
@@ -203,7 +215,9 @@ const STR = {
 };
 
 /* ---------- state ---------- */
-let settings = Object.assign({ apiKey: "", model: "gemini-2.5-flash", lang: "en", uiLang: "en" }, store.get("settings", {}));
+// provider: "deepseek" (default) or "gemini". apiKey/model belong to Gemini, dsKey/dsModel to DeepSeek.
+let settings = Object.assign({ provider: "deepseek", dsKey: "", dsModel: "deepseek-flash", apiKey: "", model: "gemini-2.5-flash", lang: "en", uiLang: "en" }, store.get("settings", {}));
+const activeKey = () => settings.provider === "gemini" ? settings.apiKey : settings.dsKey;
 let recipes = store.get("recipes", []);
 let shop = store.get("shop", []);
 let chat = store.get("chat", []);
@@ -338,7 +352,10 @@ function fileToB64(file) {
 }
 function systemPrompt() {
   const langName = settings.lang === "pl" ? "Polish" : "English";
-  return GEM_PROMPT + "\n\n" + APP_ADDENDUM + "\n\nDEFAULT LANGUAGE: " + langName + ". Use it unless the user writes in the other language or asks you to switch.";
+  const noSearch = settings.provider === "deepseek"
+    ? "\n\nNO WEB SEARCH IN THIS MODE: you cannot browse the web here. Ignore every instruction above about searching the web or listing sources. Write the recipe from your own cooking knowledge, do not claim you searched, and do not name source websites or URLs."
+    : "";
+  return GEM_PROMPT + "\n\n" + APP_ADDENDUM + noSearch + "\n\nDEFAULT LANGUAGE: " + langName + ". Use it unless the user writes in the other language or asks you to switch.";
 }
 async function callGemini() {
   let msgs = chat.slice(-24).filter(m => m.role === "user" || m.role === "model");
@@ -347,9 +364,41 @@ async function callGemini() {
     role: m.role,
     parts: [...(m.images || []).map(d => ({ inline_data: { mime_type: "image/jpeg", data: d } })), { text: m.apiText || m.raw || m.text || " " }]
   }));
-  return geminiRequest(systemPrompt(), contents, 0.6, true);
+  return aiRequest(systemPrompt(), contents, 0.6, true, false);
+}
+// One entry point for every AI call. forceGemini: for work DeepSeek cannot do (PDF files).
+function aiRequest(sys, contents, temperature, wantSearch, forceGemini) {
+  if (settings.provider === "deepseek" && !(forceGemini && settings.apiKey)) return deepseekRequest(sys, contents, temperature);
+  return geminiRequest(sys, contents, temperature, wantSearch);
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function deepseekRequest(sys, contents, temperature) {
+  const last = contents.length - 1, messages = [{ role: "system", content: sys }];
+  contents.forEach((c, idx) => {
+    if (c.parts.some(p => p.inline_data?.mime_type === "application/pdf")) throw new Error(t("pdfNeedsGemini"));
+    const text = c.parts.filter(p => p.text !== undefined).map(p => p.text).join("\n");
+    const imgs = idx === last && c.role === "user" ? c.parts.filter(p => p.inline_data) : []; // photos only on the newest message
+    messages.push({
+      role: c.role === "model" ? "assistant" : "user",
+      content: imgs.length ? [...imgs.map(p => ({ type: "image_url", image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } })), { type: "text", text }] : text
+    });
+  });
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + settings.dsKey },
+      // thinking off: reasoning would eat the same token budget as the answer
+      body: JSON.stringify({ model: settings.dsModel || "deepseek-flash", messages, temperature, max_tokens: 8000, thinking: { type: "disabled" }, stream: false })
+    });
+    const j = await r.json().catch(() => ({}));
+    if ((r.status === 429 || r.status === 503) && attempt < 3) { await sleep(20000); continue; }
+    if (r.status === 402) throw new Error(t("dsBalance"));
+    if (!r.ok) throw new Error(j.error?.message || ("HTTP " + r.status));
+    const text = (j.choices?.[0]?.message?.content || "").trim();
+    if (!text) throw new Error("Empty reply");
+    return { text, sources: [] };
+  }
+}
 async function geminiRequest(sys, contents, temperature, useSearch) {
   let search = !!useSearch; // Google Search grounding: lets the AI find real recipes and return their links
   for (let attempt = 0; ; attempt++) {
@@ -386,13 +435,15 @@ function fileToPart(file) {
 async function extractRecipe(files) {
   const parts = []; for (const f of files) parts.push(await fileToPart(f));
   parts.push({ text: "Extract the recipe." });
-  const { text: raw } = await geminiRequest(extractPrompt(), [{ role: "user", parts }], 0.1);
+  const hasPdf = files.some(f => f.type === "application/pdf");
+  if (hasPdf && settings.provider === "deepseek" && !settings.apiKey) throw new Error(t("pdfNeedsGemini"));
+  const { text: raw } = await aiRequest(extractPrompt(), [{ role: "user", parts }], 0.1, false, hasPdf);
   const { recipe } = splitReply(raw);
   if (!recipe || !recipe.steps.length) throw new Error("No recipe found");
   return recipe;
 }
 async function importFiles(files, oneRecipe) {
-  if (!settings.apiKey) { toast(t("needKey")); return setTab("settings"); }
+  if (!activeKey()) { toast(t("needKey")); return setTab("settings"); }
   const log = $("#impLog"), jobs = oneRecipe ? [files] : files.map(f => [f]);
   let ok = 0, dup = 0; const failed = [];
   for (let n = 0; n < jobs.length; n++) {
@@ -420,7 +471,7 @@ async function send() {
   if (busy) return;
   const ta = $("#input"), text = ta.value.trim();
   if (!text && !pendingImages.length) return;
-  if (!settings.apiKey) { toast(t("needKey")); setTab("settings"); return; }
+  if (!activeKey()) { toast(t("needKey")); setTab("settings"); return; }
   let apiText = text || "(photo)";
   if (pendingContext) { apiText = "Current recipe (JSON):\n" + JSON.stringify(pendingContext) + "\n\n" + apiText; pendingContext = null; }
   chat.push({ role: "user", text, apiText, images: pendingImages.slice() });
@@ -525,6 +576,14 @@ function viewShop() {
 function viewSettings() {
   $("#view").style.padding = "";
   $("#view").innerHTML = `
+    <label for="s_prov">${t("provider")}</label>
+    <select id="s_prov"><option value="deepseek">DeepSeek</option><option value="gemini">Gemini (Google)</option></select>
+    <div class="mute" id="provNote">${t(settings.provider === "gemini" ? "provNoteGemini" : "provNoteDeepseek")}</div>
+    <label for="s_dskey">${t("dsKey")}</label>
+    <input type="password" id="s_dskey" value="${esc(settings.dsKey)}" autocomplete="off" placeholder="sk-…">
+    <div class="mute">${t("dsKeyHelp")}</div>
+    <label for="s_dsmodel">${t("dsModel")}</label>
+    <input type="text" id="s_dsmodel" value="${esc(settings.dsModel)}">
     <label for="s_key">${t("apiKey")}</label>
     <input type="password" id="s_key" value="${esc(settings.apiKey)}" autocomplete="off" placeholder="AIza…">
     <div class="mute">${t("keyHelp")}</div>
@@ -535,13 +594,13 @@ function viewSettings() {
     <label for="s_ui">${t("uiLang")}</label>
     <select id="s_ui"><option value="en">English</option><option value="pl">Polski</option></select>
     <div class="row"><button class="btn" data-act="saveSettings">${t("saveSettings")}</button></div>
-    <div class="mute" id="keyState">${settings.apiKey ? t("keySet") : t("keyMissing")}</div>
+    <div class="mute" id="keyState">${activeKey() ? t("keySet") : t("keyMissing")}</div>
     <label>${t("data")}</label>
     <div class="row"><button class="btn sec" data-act="export">${t("exportData")}</button>
     <button class="btn sec" data-act="import">${t("importData")}</button>
     <button class="btn danger" data-act="clearChat">${t("clearChat")}</button></div>
     <input type="file" id="impFile" accept="application/json" class="hidden">`;
-  $("#s_lang").value = settings.lang; $("#s_ui").value = settings.uiLang;
+  $("#s_lang").value = settings.lang; $("#s_ui").value = settings.uiLang; $("#s_prov").value = settings.provider;
 }
 
 /* ---------- cook mode ---------- */
@@ -682,7 +741,8 @@ document.addEventListener("click", async e => {
     }
     case "saveSettings": {
       settings.apiKey = $("#s_key").value.trim(); settings.model = $("#s_model").value.trim() || "gemini-2.5-flash";
-      saveSettings(); $("#keyState").textContent = settings.apiKey ? t("keySet") : t("keyMissing"); return toast(t("settingsSaved"));
+      settings.dsKey = $("#s_dskey").value.trim(); settings.dsModel = $("#s_dsmodel").value.trim() || "deepseek-flash"; settings.provider = $("#s_prov").value;
+      saveSettings(); $("#keyState").textContent = activeKey() ? t("keySet") : t("keyMissing"); return toast(t("settingsSaved"));
     }
     case "export": return exportBackup();
     case "import": return $("#impFile").click();
@@ -701,14 +761,16 @@ document.addEventListener("input", e => {
   if (e.target.id === "q") fillList(e.target.value);
   if (e.target.dataset?.f && editDraft) setField(e.target);
   if (e.target.id === "notes") { const r = recipes.find(x => x.id === detailId); if (r) { r.notes = e.target.value; r.updated = Date.now(); saveRecipes(); } }
-  if (e.target.id === "s_key") { settings.apiKey = e.target.value.trim(); saveSettings(); const k = $("#keyState"); if (k) k.textContent = settings.apiKey ? t("keySet") : t("keyMissing"); }
-  if (e.target.id === "s_model") { settings.model = e.target.value.trim() || "gemini-2.5-flash"; saveSettings(); }
+  if (e.target.id === "s_key") settings.apiKey = e.target.value.trim();
+  if (e.target.id === "s_dskey") settings.dsKey = e.target.value.trim();
+  if (e.target.id === "s_model") settings.model = e.target.value.trim() || "gemini-2.5-flash";
+  if (e.target.id === "s_dsmodel") settings.dsModel = e.target.value.trim() || "deepseek-flash";
+  if (["s_key", "s_dskey", "s_model", "s_dsmodel"].includes(e.target.id)) { saveSettings(); const k = $("#keyState"); if (k) k.textContent = activeKey() ? t("keySet") : t("keyMissing"); }
   if (e.target.id === "input") { e.target.style.height = "auto"; e.target.style.height = Math.min(120, e.target.scrollHeight) + "px"; }
 });
 document.addEventListener("change", async e => {
   const id = e.target.id;
-  if (id === "s_key") { settings.apiKey = e.target.value.trim(); saveSettings(); }
-  if (id === "s_model") { settings.model = e.target.value.trim() || "gemini-2.5-flash"; saveSettings(); }
+  if (id === "s_prov") { settings.provider = e.target.value; saveSettings(); $("#provNote").textContent = t(settings.provider === "gemini" ? "provNoteGemini" : "provNoteDeepseek"); const k = $("#keyState"); if (k) k.textContent = activeKey() ? t("keySet") : t("keyMissing"); }
   if (id === "s_lang") { settings.lang = e.target.value; saveSettings(); renderChrome(); }
   if (id === "s_ui") { settings.uiLang = e.target.value; saveSettings(); render(); }
   if (id === "file") {
