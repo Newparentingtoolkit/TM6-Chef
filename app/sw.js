@@ -1,4 +1,4 @@
-const CACHE = "tm6-chef-v7";
+const CACHE = "tm6-chef-v8";
 const SHELL = ["./", "./index.html", "./prompt.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", e => {

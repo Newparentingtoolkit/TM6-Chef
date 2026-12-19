@@ -166,7 +166,7 @@ const STR = {
     backupHint: "Recipes are stored only on this phone. In the share menu choose Drive or Files to keep a safe copy.", backupNow: "Back up now", later: "Later", backupDone: "Backup saved ✓",
     sources: "Recipe sources (open in browser)", confirmClear: "Clear this conversation? Saved recipes stay.",
     saveSettings: "Save settings", settingsSaved: "Saved ✓", keySet: "API key is saved on this phone.", keyMissing: "No API key saved yet.",
-    importTitle: "Import recipes from photos or PDFs", importPick: "Choose files", importing: "Reading recipe", importDone: "Imported", importDup: "already saved", importFail: "failed",
+    importTitle: "Import recipes from photos or PDFs", importPick: "Choose files", importing: "Reading recipe", importDone: "Imported", importDup: "already saved", importFail: "failed", importNoRecipe: "No recipe found in the AI's answer",
     importOne: "All selected files are ONE recipe (several screenshots of the same recipe)",
     importHint: "Screenshots, photos or PDFs of your own recipes (for example from Cookidoo, for personal use). The original wording and Thermomix settings are kept. By default each file becomes its own recipe. Keep this screen open: about 8 seconds per recipe."
   },
@@ -216,7 +216,7 @@ const STR = {
     backupHint: "Przepisy są zapisane tylko na tym telefonie. W menu udostępniania wybierz Dysk lub Pliki, aby zachować bezpieczną kopię.", backupNow: "Zrób kopię teraz", later: "Później", backupDone: "Kopia zapisana ✓",
     sources: "Źródła przepisu (otwórz w przeglądarce)", confirmClear: "Wyczyścić rozmowę? Zapisane przepisy zostają.",
     saveSettings: "Zapisz ustawienia", settingsSaved: "Zapisano ✓", keySet: "Klucz API jest zapisany na tym telefonie.", keyMissing: "Brak zapisanego klucza API.",
-    importTitle: "Importuj przepisy ze zdjęć lub PDF", importPick: "Wybierz pliki", importing: "Czytam przepis", importDone: "Zaimportowano", importDup: "już zapisane", importFail: "błędy",
+    importTitle: "Importuj przepisy ze zdjęć lub PDF", importPick: "Wybierz pliki", importing: "Czytam przepis", importDone: "Zaimportowano", importDup: "już zapisane", importFail: "błędy", importNoRecipe: "Brak przepisu w odpowiedzi AI",
     importOne: "Wszystkie pliki to JEDEN przepis (kilka zrzutów ekranu tego samego przepisu)",
     importHint: "Zrzuty ekranu, zdjęcia lub PDF własnych przepisów (np. z Cookidoo, do użytku osobistego). Oryginalne sformułowania i ustawienia Thermomix zostają. Domyślnie każdy plik to osobny przepis. Zostaw ten ekran otwarty: ok. 8 sekund na przepis."
   }
@@ -399,15 +399,16 @@ async function deepseekRequest(sys, contents, temperature) {
       content: imgs.length ? [...imgs.map(p => ({ type: "image_url", image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } })), { type: "text", text }] : text
     });
   });
+  let thinkingOff = true; // reasoning would eat the same token budget as the answer; if the API refuses the switch, retry without it
   for (let attempt = 0; ; attempt++) {
     const r = await fetch("https://api.deepseek.com/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + settings.dsKey },
-      // thinking off: reasoning would eat the same token budget as the answer
-      body: JSON.stringify({ model: settings.dsModel || "deepseek-flash", messages, temperature, max_tokens: 8000, thinking: { type: "disabled" }, stream: false })
+      body: JSON.stringify({ model: settings.dsModel || "deepseek-flash", messages, temperature, max_tokens: 8000, ...(thinkingOff ? { thinking: { type: "disabled" } } : {}), stream: false })
     });
     const j = await r.json().catch(() => ({}));
     if ((r.status === 429 || r.status === 503) && attempt < 3) { await sleep(20000); continue; }
+    if (r.status === 400 && thinkingOff) { thinkingOff = false; continue; }
     if (r.status === 402) throw new Error(t("dsBalance"));
     if (!r.ok) throw new Error(j.error?.message || ("HTTP " + r.status));
     const text = (j.choices?.[0]?.message?.content || "").trim();
@@ -455,7 +456,7 @@ async function extractRecipe(files) {
   if (hasPdf && settings.provider === "deepseek" && !settings.apiKey) throw new Error(t("pdfNeedsGemini"));
   const { text: raw } = await aiRequest(extractPrompt(), [{ role: "user", parts }], 0.1, false, hasPdf);
   const { recipe } = splitReply(raw);
-  if (!recipe || !recipe.steps.length) throw new Error("No recipe found");
+  if (!recipe || !recipe.steps.length) throw new Error(t("importNoRecipe") + ": " + raw.replace(/\s+/g, " ").slice(0, 160));
   return recipe;
 }
 async function importFiles(files, oneRecipe) {
@@ -474,14 +475,23 @@ async function importFiles(files, oneRecipe) {
   }
   const l2 = $("#impLog");
   if (l2) l2.innerHTML = `<b>${t("importDone")}: ${ok}</b> · ${t("importDup")}: ${dup} · ${t("importFail")}: ${failed.length}` +
-    (failed.length ? `<div class="mute">${failed.map(esc).join("<br>")}</div>` : "");
+    (failed.length ? `<div class="warn">${failed.map(esc).join("<br>")}</div>` : "");
   if (tab === "library" && !detailId) fillList($("#q")?.value || "");
 }
 function splitReply(raw) {
-  const re = /```(?:recipe|json)\s*([\s\S]*?)```/i, m = raw.match(re);
-  let recipe = null;
-  if (m) { try { recipe = normRecipe(JSON.parse(m[1])); } catch { recipe = null; } }
-  return { text: (recipe ? raw.replace(re, "") : raw).trim(), recipe };
+  const re = /```(?:recipe|json)?\s*([\s\S]*?)```/i, m = raw.match(re);
+  let recipe = null, rest = raw;
+  if (m) { try { const r = normRecipe(JSON.parse(m[1])); if (r.steps.length || r.ingredients.length) { recipe = r; rest = raw.replace(re, ""); } } catch { recipe = null; } }
+  if (!recipe) { // the AI sometimes forgets the code block and sends bare JSON, or a truncated block: find the { ... } itself
+    const a = raw.indexOf("{"), b = raw.lastIndexOf("}");
+    if (a >= 0 && b > a) {
+      try {
+        const r = normRecipe(JSON.parse(raw.slice(a, b + 1)));
+        if (r.steps.length || r.ingredients.length) { recipe = r; rest = raw.slice(0, a).replace(/```\w*\s*$/, "") + raw.slice(b + 1).replace(/^\s*```/, ""); }
+      } catch { }
+    }
+  }
+  return { text: rest.trim(), recipe };
 }
 const dishPrompt = () => 'You identify dishes from photos for a cooking app. Look at the photo and answer with ONLY one JSON object, no other text: {"dish":"the most likely dish, as a specific name such as Spaghetti carbonara","confidence":"high|medium|low","alternatives":["up to 3 other plausible dishes"],"visible":"the main visible ingredients, short"}. If the photo does not show food, use "" for dish and [] for alternatives. Write the names in ' + (settings.lang === "pl" ? "Polish" : "English") + ".";
 async function identifyDish(file) {
